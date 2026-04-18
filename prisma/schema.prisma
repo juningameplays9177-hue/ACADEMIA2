@@ -1,0 +1,375 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STUDENT
+  COACH
+  ADMIN
+  ULTRA_ADMIN
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+  BLOCKED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+}
+
+enum PlanTier {
+  BASIC
+  PREMIUM
+}
+
+enum PaymentProvider {
+  STRIPE
+  MERCADO_PAGO
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum WorkoutLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum MessageSenderRole {
+  STUDENT
+  COACH
+  ADMIN
+  SYSTEM
+}
+
+model Tenant {
+  id               String          @id @default(cuid())
+  name             String
+  slug             String          @unique
+  domain           String?         @unique
+  status           MembershipStatus @default(ACTIVE)
+  logoUrl          String?
+  primaryColor     String          @default("#28a8ff")
+  whiteLabelConfig Json?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  users            User[]
+  memberships      Membership[]
+  plans            Plan[]
+  subscriptions    Subscription[]
+  payments         Payment[]
+  workouts         Workout[]
+  exercises        Exercise[]
+  assignments      WorkoutAssignment[]
+  bodyMetrics      BodyMetric[]
+  challenges       Challenge[]
+  rankingEntries   RankingEntry[]
+  chatRooms        ChatRoom[]
+  chatMessages     ChatMessage[]
+  coupons          Coupon[]
+  auditLogs        AuditLog[]
+  announcements    Announcement[]
+  checkIns         CheckIn[]
+  mealPlans        MealPlan[]
+}
+
+model User {
+  id             String        @id @default(cuid())
+  tenantId       String?
+  tenant         Tenant?       @relation(fields: [tenantId], references: [id])
+  name           String
+  email          String        @unique
+  passwordHash   String
+  role           UserRole
+  avatarUrl      String?
+  phone          String?
+  isActive       Boolean       @default(true)
+  lastLoginAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  memberships    Membership[]
+  studentProfile StudentProfile?
+  coachProfile   CoachProfile?
+  subscriptions  Subscription[]
+  sentMessages   ChatMessage[] @relation("MessageSender")
+  auditLogs      AuditLog[]    @relation("AuditActor")
+}
+
+model Membership {
+  id         String           @id @default(cuid())
+  tenantId    String
+  tenant      Tenant          @relation(fields: [tenantId], references: [id])
+  userId      String
+  user        User            @relation(fields: [userId], references: [id])
+  role        UserRole
+  status      MembershipStatus @default(ACTIVE)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@unique([tenantId, userId, role])
+}
+
+model StudentProfile {
+  id                 String              @id @default(cuid())
+  userId             String              @unique
+  user               User                @relation(fields: [userId], references: [id])
+  coachId            String?
+  coach              CoachProfile?       @relation(fields: [coachId], references: [id])
+  goal               String?
+  dailyCaloriesGoal  Int                 @default(2200)
+  streakDays         Int                 @default(0)
+  level              WorkoutLevel        @default(BEGINNER)
+  workoutAssignments WorkoutAssignment[]
+  bodyMetrics        BodyMetric[]
+  rankingEntries     RankingEntry[]
+  checkIns           CheckIn[]
+  mealPlans          MealPlan[]
+}
+
+model CoachProfile {
+  id            String           @id @default(cuid())
+  userId         String           @unique
+  user           User             @relation(fields: [userId], references: [id])
+  bio            String?
+  specialties    String[]
+  monthlyEarnings Decimal        @default(0) @db.Decimal(10, 2)
+  students       StudentProfile[]
+}
+
+model Plan {
+  id              String          @id @default(cuid())
+  tenantId        String
+  tenant          Tenant          @relation(fields: [tenantId], references: [id])
+  name            String
+  tier            PlanTier
+  priceCents      Int
+  billingInterval String         @default("month")
+  features        String[]
+  subscriptions   Subscription[]
+  coupons         Coupon[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+model Subscription {
+  id                    String              @id @default(cuid())
+  tenantId              String
+  tenant                Tenant              @relation(fields: [tenantId], references: [id])
+  planId                String
+  plan                  Plan                @relation(fields: [planId], references: [id])
+  userId                String?
+  user                  User?               @relation(fields: [userId], references: [id])
+  externalCustomerId    String?
+  externalSubscriptionId String?
+  provider              PaymentProvider     @default(STRIPE)
+  status                SubscriptionStatus  @default(TRIALING)
+  currentPeriodEnd      DateTime?
+  cancelAtPeriodEnd     Boolean             @default(false)
+  payments              Payment[]
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+}
+
+model Payment {
+  id                String          @id @default(cuid())
+  tenantId          String
+  tenant            Tenant          @relation(fields: [tenantId], references: [id])
+  subscriptionId    String?
+  subscription      Subscription?   @relation(fields: [subscriptionId], references: [id])
+  amountCents       Int
+  currency          String          @default("BRL")
+  provider          PaymentProvider @default(STRIPE)
+  status            PaymentStatus   @default(PENDING)
+  externalPaymentId String?
+  paidAt            DateTime?
+  metadata          Json?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+}
+
+model Workout {
+  id            String              @id @default(cuid())
+  tenantId      String
+  tenant        Tenant              @relation(fields: [tenantId], references: [id])
+  name          String
+  description   String?
+  goal          String?
+  level         WorkoutLevel        @default(BEGINNER)
+  durationMin   Int                 @default(45)
+  coachId       String?
+  exercises     Exercise[]
+  assignments   WorkoutAssignment[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+}
+
+model Exercise {
+  id           String    @id @default(cuid())
+  tenantId     String
+  tenant       Tenant    @relation(fields: [tenantId], references: [id])
+  workoutId    String?
+  workout      Workout?  @relation(fields: [workoutId], references: [id])
+  name         String
+  category     String
+  equipment    String?
+  instructions String?
+  videoUrl     String?
+  sortOrder    Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model WorkoutAssignment {
+  id             String          @id @default(cuid())
+  tenantId       String
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  workoutId      String
+  workout        Workout         @relation(fields: [workoutId], references: [id])
+  studentId      String
+  student        StudentProfile  @relation(fields: [studentId], references: [id])
+  startDate      DateTime
+  endDate        DateTime?
+  completionRate Int             @default(0)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model BodyMetric {
+  id          String         @id @default(cuid())
+  tenantId    String
+  tenant      Tenant         @relation(fields: [tenantId], references: [id])
+  studentId   String
+  student     StudentProfile @relation(fields: [studentId], references: [id])
+  weight      Decimal        @db.Decimal(5, 2)
+  bodyFat     Decimal?       @db.Decimal(5, 2)
+  muscleMass  Decimal?       @db.Decimal(5, 2)
+  measuredAt  DateTime       @default(now())
+  createdAt   DateTime       @default(now())
+}
+
+model Challenge {
+  id            String         @id @default(cuid())
+  tenantId      String
+  tenant        Tenant         @relation(fields: [tenantId], references: [id])
+  title         String
+  description   String
+  startsAt      DateTime
+  endsAt        DateTime
+  reward        String?
+  rankingEntries RankingEntry[]
+  createdAt     DateTime       @default(now())
+}
+
+model RankingEntry {
+  id          String         @id @default(cuid())
+  tenantId    String
+  tenant      Tenant         @relation(fields: [tenantId], references: [id])
+  challengeId String?
+  challenge   Challenge?     @relation(fields: [challengeId], references: [id])
+  studentId   String
+  student     StudentProfile @relation(fields: [studentId], references: [id])
+  score       Int
+  rank        Int
+  createdAt   DateTime       @default(now())
+}
+
+model ChatRoom {
+  id          String        @id @default(cuid())
+  tenantId    String
+  tenant      Tenant        @relation(fields: [tenantId], references: [id])
+  title       String
+  createdAt   DateTime      @default(now())
+  messages    ChatMessage[]
+}
+
+model ChatMessage {
+  id          String            @id @default(cuid())
+  tenantId    String
+  tenant      Tenant            @relation(fields: [tenantId], references: [id])
+  roomId      String
+  room        ChatRoom          @relation(fields: [roomId], references: [id])
+  senderId    String?
+  sender      User?             @relation("MessageSender", fields: [senderId], references: [id])
+  senderRole  MessageSenderRole
+  content     String
+  metadata    Json?
+  createdAt   DateTime          @default(now())
+}
+
+model Coupon {
+  id          String    @id @default(cuid())
+  tenantId    String
+  tenant      Tenant    @relation(fields: [tenantId], references: [id])
+  planId      String?
+  plan        Plan?     @relation(fields: [planId], references: [id])
+  code        String
+  discountPct Int
+  expiresAt   DateTime?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  @@unique([tenantId, code])
+}
+
+model Announcement {
+  id         String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id])
+  title      String
+  content    String
+  createdAt  DateTime @default(now())
+}
+
+model CheckIn {
+  id         String         @id @default(cuid())
+  tenantId   String
+  tenant     Tenant         @relation(fields: [tenantId], references: [id])
+  studentId  String
+  student    StudentProfile @relation(fields: [studentId], references: [id])
+  createdAt  DateTime       @default(now())
+}
+
+model MealPlan {
+  id          String         @id @default(cuid())
+  tenantId    String
+  tenant      Tenant         @relation(fields: [tenantId], references: [id])
+  studentId   String
+  student     StudentProfile @relation(fields: [studentId], references: [id])
+  title       String
+  calories    Int
+  meals       Json
+  generatedByAi Boolean      @default(false)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  tenantId   String?
+  tenant     Tenant?  @relation(fields: [tenantId], references: [id])
+  actorId    String?
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  ipAddress  String?
+  payload    Json?
+  createdAt  DateTime @default(now())
+}
